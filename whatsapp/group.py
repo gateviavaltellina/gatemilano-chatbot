@@ -87,7 +87,7 @@ async def _handle_command(t: str) -> str:
         if not q:
             return "Uso: !gate <domanda>"
         rag_context, _ = await build_rag_context(_VENUE, q)
-        return await generate_response(venue=_VENUE, user_message=q, rag_context=rag_context, history=[])
+        return await generate_response(usage_channel="whatsapp_group", venue=_VENUE, user_message=q, rag_context=rag_context, history=[])
     return ""
 
 

@@ -11,6 +11,8 @@ modello non risponde, si usa il testo fisso approvato (mail/templates.py).
 """
 from __future__ import annotations
 
+from ai.usage import tracked_create
+
 import logging
 import re
 
@@ -73,7 +75,7 @@ async def write_reply(msg: dict, commercial: bool) -> tuple[str, str]:
     fallback = proposal_reply(f"{msg.get('subject','')}\n{msg.get('body','')}", commercial=commercial)
     try:
         model = settings.model
-        resp = await _client.messages.create(
+        resp = await tracked_create(_client, operation="mail_proposal", channel="email",
             model=model, max_tokens=500, system=_SYSTEM,
             messages=[{"role": "user", "content": email}],
             **compat_kwargs(model, None),

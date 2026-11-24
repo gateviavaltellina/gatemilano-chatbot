@@ -3,7 +3,7 @@ import hmac
 import logging
 import uvicorn
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, BackgroundTasks, HTTPException, Request, Depends
+from fastapi import FastAPI, BackgroundTasks, HTTPException, Request, Depends, Query
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -340,6 +340,12 @@ async def debug_context(venue: str = "gate_sardinia", text: str = "che eventi ci
     from rag.event_store import count
     ctx, dates = await build_rag_context(venue, text)
     return {"venue": venue, "events_in_store": count(venue), "query_dates": dates, "context": ctx}
+
+
+@app.get("/debug/ai-usage", dependencies=[Depends(require_debug_key)])
+async def debug_ai_usage(days: int = Query(7, ge=1, le=90)):
+    from ai.usage import report
+    return report(days)
 
 
 @app.get("/debug/prompt", dependencies=[Depends(require_debug_key)])

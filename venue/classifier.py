@@ -8,6 +8,8 @@ Su qualsiasi errore torna None (il chiamante applica il default), mai solleva.
 """
 from __future__ import annotations
 
+from ai.usage import tracked_create
+
 import logging
 
 from config import settings
@@ -34,7 +36,7 @@ async def classify_venue(text: str) -> str | None:
         model = settings.venue_classifier_model or settings.model
         # Sui modelli recenti `temperature` da' 400 e il thinking e' attivo di
         # default (con max_tokens=8 mangerebbe tutto il budget lasciando 0 testo).
-        resp = await _client.messages.create(
+        resp = await tracked_create(_client, operation="venue_classification", channel="whatsapp",
             model=model,
             max_tokens=8,
             system=_SYSTEM,

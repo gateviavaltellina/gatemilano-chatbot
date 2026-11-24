@@ -1,6 +1,8 @@
 """Genera un eval case di regressione da una correzione staff, via LLM (tool-use)."""
 from __future__ import annotations
 
+from ai.usage import tracked_create
+
 import logging
 
 logger = logging.getLogger(__name__)
@@ -58,7 +60,7 @@ from ai.claude_client import compat_kwargs
 async def draft_case(correction: dict, *, client, model: str) -> dict | None:
     """Ritorna un eval case (schema eval) o None se la generazione fallisce."""
     try:
-        response = await client.messages.create(
+        response = await tracked_create(client, operation="staff_correction_eval", channel="discord", venue=correction["venue"],
             model=model,
             max_tokens=600,
             **compat_kwargs(model, 0),

@@ -118,6 +118,7 @@ async def _compose(msg: dict, verdict: dict, prior: str = "") -> str:
     # La lingua si rileva sull'email del cliente, non su user_message: le istruzioni
     # qui sopra sono in italiano e falserebbero il rilevamento.
     return await generate_response(
+        usage_channel="email",
         venue=venue, user_message=user_message, rag_context=rag_context, history=[],
         language_text=_email_text(msg),
     )

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ai.usage import tracked_create
+
 import re
 import base64
 import logging
@@ -663,6 +665,7 @@ async def generate_response(
     image_block: dict | None = None,
     image_note: str | None = None,
     language_text: str | None = None,
+    usage_channel: str = "unspecified",
 ) -> str:
     # language_text: testo su cui rilevare la lingua, se diverso da user_message. Serve
     # al risponditore email, il cui user_message contiene anche istruzioni in italiano.
@@ -708,17 +711,9 @@ async def generate_response(
         else:
             user_content = f"{user_content}\n\n[{reminder}]"
     messages = [*history, {"role": "user", "content": user_content}]
-    # FIX #3: cache anche il prefisso della conversazione. Mettendo un breakpoint
-    # sull'ultimo messaggio della history, i turni successivi della stessa
-    # conversazione (entro 1h) rileggono dalla cache invece di riprocessare la
-    # history che cresce fino a max_history*2 messaggi. Nessun effetto sul turno 1.
-    if history:
-        last = messages[len(history) - 1]
-        messages[len(history) - 1] = {
-            "role": last["role"],
-            "content": [{"type": "text", "text": last["content"],
-                         "cache_control": {"type": "ephemeral", "ttl": "1h"}}],
-        }
+    # Cache only the stable system prefix. Time and per-message RAG change before
+    # history, so a history breakpoint repeatedly charged 1h writes with few hits.
+    # Keep the complete conversation and current event data in the request.
     try:
         # TTL 1h (header beta): il traffico è sparso, una cache 5m scadrebbe tra
         # una conversazione e l'altra. ROI: la scrittura 1h costa 2x (vs 1.25x a 5m)
@@ -737,7 +732,8 @@ async def generate_response(
         thinking = thinking_param(settings.model)
         if thinking:
             create_kwargs["thinking"] = thinking
-        response = await _client.messages.create(**create_kwargs)
+        response = await tracked_create(
+            _client, operation="reply", channel=usage_channel, venue=venue, **create_kwargs)
         u = response.usage
         cache_read = getattr(u, "cache_read_input_tokens", 0) or 0
         cache_write = getattr(u, "cache_creation_input_tokens", 0) or 0

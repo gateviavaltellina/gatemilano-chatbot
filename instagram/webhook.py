@@ -314,6 +314,7 @@ async def _process_ig_message(ig_account_id: str, sender_id: str, text: str,
     # successivi sanno che è stata mandata una foto.
     _add_to_history(conv, "user", text or "[foto inviata dal cliente]")
     reply = await generate_response(
+        usage_channel="instagram",
         venue=venue,
         user_message=text,
         rag_context=rag_context,

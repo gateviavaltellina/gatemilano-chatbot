@@ -20,6 +20,8 @@ Il bot non promette mai un esito: decide lo staff, finchÃ© REFUND_AUTO_EXECUTE Ã
 """
 from __future__ import annotations
 
+from ai.usage import tracked_create
+
 import base64
 import logging
 from datetime import datetime, timedelta
@@ -271,7 +273,7 @@ async def _content_blocks(msgs: list[dict]) -> list[dict]:
 async def analyze(msgs: list[dict]) -> dict:
     model = settings.model
     try:
-        resp = await _client.messages.create(
+        resp = await tracked_create(_client, operation="refund_analysis", channel="email",
             model=model, max_tokens=800, system=_SYSTEM, tools=[_TOOL],
             tool_choice={"type": "tool", "name": "analizza_rimborso"},
             messages=[{"role": "user", "content": await _content_blocks(msgs)}],

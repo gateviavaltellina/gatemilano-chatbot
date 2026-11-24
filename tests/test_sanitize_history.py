@@ -61,7 +61,10 @@ async def test_pending_user_selection_reaches_model_with_next_message(monkeypatc
     messages = captured["messages"]
     assert len(messages) == 2
     assert messages[0]["role"] == messages[1]["role"] == "user"
-    assert "preferisco BLK" in messages[0]["content"][0]["text"]
+    assert "preferisco BLK" in messages[0]["content"]
+    # Dynamic time/RAG precedes history: caching it causes repeated paid writes.
+    assert "cache_control" not in str(messages)
+    assert captured["system"][0]["cache_control"]["ttl"] == "1h"
     assert "siamo in cinque" in messages[1]["content"]
     assert original == [{"role": "user", "content": "preferisco BLK"}]
 

@@ -11,6 +11,8 @@ impegno economico o una persona in difficoltà resta in mano allo staff.
 """
 from __future__ import annotations
 
+from ai.usage import tracked_create
+
 import logging
 import re
 
@@ -152,7 +154,7 @@ async def classify(msg: dict) -> dict:
     model = settings.venue_classifier_model or settings.model
     user = f"Oggetto: {msg.get('subject','')}\n\n{(msg.get('body') or '')[:3000]}"
     try:
-        resp = await _client.messages.create(
+        resp = await tracked_create(_client, operation="mail_triage", channel="email",
             model=model,
             max_tokens=300,
             system=_CLASSIFIER_SYSTEM,

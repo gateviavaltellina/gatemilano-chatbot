@@ -459,6 +459,7 @@ async def _process_image_message(phone: str, msg_id: str, media_id: str, caption
     # così i turni successivi sanno che è stata mandata una foto.
     _add_to_history(conv, "user", caption or "[foto inviata dal cliente]", settings.max_history)
     reply = await generate_response(
+        usage_channel="whatsapp",
         venue=venue,
         user_message=caption,
         rag_context=rag_context,
@@ -531,6 +532,7 @@ async def _process_message(phone: str, msg_id: str, text: str) -> None:
 
     _add_to_history(conv, "user", text, settings.max_history)
     reply = await generate_response(
+        usage_channel="whatsapp",
         venue=venue,
         user_message=text,
         rag_context=rag_context,
