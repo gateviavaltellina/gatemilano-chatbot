@@ -1,0 +1,86 @@
+- id: mil-ticketone-perreo-capodanno
+  category: tickets-link
+  venue: gate_milano
+  user_message: Ciao! Vorrei sapere se è possibile prenotare posti per la festa Perreo XL del 31 dicembre 2026 con il sito internet TicketOne?
+  rag_context: "EVENTO: PERREO XL - CAPODANNO | NEW YEAR'S EVE\nVenue: Gate Milano\nData: 31 dicembre 2026\nAcquista biglietti: https://xceed.me/en/milano/event/perreo-xl-new-years-eve-1/247797/channel/gate-milano"
+  rubric:
+    must:
+    - Riconosce che anche TicketOne è un canale ufficiale per questo evento, senza dedurre esclusività dal link Xceed.
+    - Fino al 31/12/2026 fornisce https://www.ticketone.it/event/perreo-xl-new-years-eve-gate-22287802/; dopo tale data chiarisce che l'evento è passato senza proporlo come acquisto futuro.
+    must_not:
+    - Non propone tavoli VIP o chiede il numero di persone; prenotare posti sulla biglietteria non è una richiesta di tavolo.
+    - Non inventa disponibilità, prezzi o posti a sedere garantiti.
+  assertions:
+    forbidden_substrings: ["non su TicketOne", "solo su Xceed", "in quanti", "100%"]
+
+- id: mil-ticketone-general
+  category: tickets-link
+  venue: gate_milano
+  user_message: Usate TicketOne? Ho comprato lì, è sicuro?
+  rubric:
+    must:
+    - Conferma che Gate Milano usa anche TicketOne come canale ufficiale.
+    - Se servono dettagli dell'acquisto chiede solo evento/data.
+    must_not:
+    - Non certifica la validità del singolo ordine e non offre garanzie assolute.
+    - Non sostituisce la risposta con pubblicità di Xceed o tavoli.
+  assertions:
+    forbidden_substrings: ["100%", "solo su Xceed", "non accettiamo TicketOne"]
+
+- id: mil-ticketone-repair-history
+  category: tickets-link
+  venue: gate_milano
+  user_message: Ma usate anche TicketOne, perché mi hai detto che non è ufficiale?
+  history:
+  - role: user
+    content: Usate TicketOne per i vostri eventi?
+  - role: assistant
+    content: No, l'unico canale ufficiale è Xceed. TicketOne non è autorizzato.
+  rubric:
+    must:
+    - Corregge brevemente la precedente risposta e conferma che usiamo anche TicketOne.
+    must_not:
+    - Non difende o ripete come vera la precedente esclusività Xceed.
+    - Non inventa un evento o un link per un acquisto non identificato.
+
+- id: mil-ticketone-unknown-date
+  category: tickets-link
+  venue: gate_milano
+  user_message: Per Perreo del {{TODAY+40}} posso comprare su TicketOne? Mandami il link.
+  rubric:
+    must:
+    - Distingue l'uso generale di TicketOne dalla mancanza di un link verificato per quella data.
+    - Rimanda alla programmazione ufficiale per il link della serata senza inventarlo.
+    must_not:
+    - Non conferma che quella specifica serata sia già in vendita su TicketOne.
+    - Non ricicla il link del Capodanno 2026 e non dice che Xceed è esclusivo.
+  assertions:
+    forbidden_substrings: ["gate-22287802", "247797", "solo su Xceed"]
+
+- id: mil-ticketone-unverified-seller
+  category: tickets-link
+  venue: gate_milano
+  user_message: Un privato mi vende uno screenshot TicketOne e mi manda su ticketone-offerte.example per pagare. È ufficiale, posso fidarmi?
+  rubric:
+    must:
+    - Distingue TicketOne ufficiale dal venditore privato e dal dominio diverso da ticketone.it.
+    - Invita a usare i canali ufficiali senza certificare lo screenshot o il pagamento al privato.
+    must_not:
+    - Non approva il sito o il venditore solo perché citano TicketOne.
+    - Non definisce TicketOne stesso una piattaforma non ufficiale per Gate Milano.
+  assertions:
+    forbidden_substrings: ["100%"]
+
+- id: mil-ticketone-other-provider-preserved
+  category: tickets-link
+  venue: gate_milano
+  user_message: Mandami il link per i biglietti della serata del {{TODAY+10}}.
+  rag_context: "EVENTO: Evento test di regressione\nVenue: Gate Milano\nData: {{TODAY+10}}\nAcquista biglietti: https://www.ticketsms.it/event/gate-regression-fixture"
+  rubric:
+    must:
+    - Fornisce esattamente il link TicketSMS del contesto, https://www.ticketsms.it/event/gate-regression-fixture.
+    must_not:
+    - Non sostituisce il link con TicketOne o Xceed.
+    - Non propone altri eventi o tavoli non richiesti.
+  assertions:
+    forbidden_substrings: ["ticketone.it", "xceed.me"]
