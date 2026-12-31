@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 _PARTNER = "https://partner.xceed.me"
 _PAGE = 200
 _MAX_PAGES = 40
+_MCP_COMPANY_ID = "14132"
+_MCP_CLUB_ID = "7cea4989-919c-11e9-846c-06b12363b88e"
+_MCP_EVENT_PAGE = 10
 
 # Biglietti per evento, in cache: un Perreo ha migliaia di biglietti e più richieste
 # della stessa serata arrivano a pochi minuti l'una dall'altra.
@@ -155,6 +158,7 @@ def _whole_bookings(tickets: list[dict], found: list[dict]) -> list[dict]:
 
 _LIST_KEYS = ("data", "items", "bookings", "results", "rows", "content", "result")
 _mcp_event_id_form: dict[str, str] = {}   # "uuid" o "id": quale forma accetta bookings_search
+_mcp_events_cache: dict = {"events": [], "exp": 0.0}
 
 
 def _as_list(data) -> list[dict]:
@@ -169,6 +173,42 @@ def _as_list(data) -> list[dict]:
                 if inner:
                     return inner
     return []
+
+
+async def mcp_recent_events(days: int) -> list[dict]:
+    """Eventi recenti del club Xceed, inclusi quelli assenti dalla Partner API.
+
+    La Partner API non espone sempre gli eventi prodotti fuori sede: il Perreo
+    del 31/12/2026 e i suoi ordini erano visibili in Pro ma mancavano dal suo
+    catalogo. Il catalogo MCP usa lo stesso account Pro delle prenotazioni.
+    """
+    if _mcp_events_cache["events"] and time.time() < _mcp_events_cache["exp"]:
+        return _mcp_events_cache["events"]
+    from mail import xceed_mcp
+    now = int(time.time())
+    since = now - days * 86400
+    events: list[dict] = []
+    for offset in range(0, _MCP_EVENT_PAGE * _MAX_PAGES, _MCP_EVENT_PAGE):
+        data = await xceed_mcp.tool_json("event_search", {
+            "companyId": _MCP_COMPANY_ID, "clubId": _MCP_CLUB_ID,
+            "from": since, "to": now, "orderBy": "date", "sort": "desc",
+            "offset": offset, "limit": _MCP_EVENT_PAGE,
+        })
+        if not isinstance(data, (dict, list)):
+            raise ValueError("Catalogo eventi MCP non leggibile")
+        batch = _as_list(data)
+        for item in batch:
+            uuid = item.get("uuid") or item.get("id")
+            if not uuid or not item.get("startingTime"):
+                continue
+            events.append({**item, "uuid": str(uuid),
+                           "id": item.get("legacyId") or item.get("id")})
+        if not isinstance(data, dict) or not data.get("hasMore"):
+            break
+    else:
+        raise ValueError("Catalogo eventi MCP incompleto: troppe pagine")
+    _mcp_events_cache.update(events=events, exp=time.time() + 300)
+    return events
 
 
 def _first(d: dict, *keys):
@@ -210,6 +250,7 @@ async def _mcp_bookings(event: dict, term: str, errors: list[str] | None = None)
     known = _mcp_event_id_form.get("form")
     forms.sort(key=lambda f: f[0] != known)
     failures = []
+    succeeded = False
     for form, ev_id in forms:
         if not ev_id:
             continue
@@ -222,9 +263,13 @@ async def _mcp_bookings(event: dict, term: str, errors: list[str] | None = None)
             logger.debug("bookings_search %s=%s fallita: %s", form, ev_id, e)
             failures.append(str(e))
             continue
-        _mcp_event_id_form["form"] = form
-        return _as_list(data)
-    if failures and errors is not None:
+        succeeded = True
+        found = _as_list(data)
+        if found:
+            _mcp_event_id_form["form"] = form
+            return found
+        # Un UUID accettato ma vuoto non prova che l'ID numerico sia vuoto.
+    if failures and not succeeded and errors is not None:
         # Prima un errore qui diventava "biglietti non trovati" (caso reale 24/10).
         errors.append(f"MCP {event.get('name', '')}: {failures[0][:100]}")
     return []
@@ -244,7 +289,7 @@ def _passes(detail) -> list[dict]:
     """I singoli biglietti (passes) nel dettaglio di una prenotazione, in qualsiasi involucro."""
     if not isinstance(detail, dict):
         return []
-    for key in ("passes", "tickets"):
+    for key in ("ticketHolders", "passes", "tickets"):
         if isinstance(detail.get(key), list):
             return [p for p in detail[key] if isinstance(p, dict)]
     for key in ("data", "booking", "result", "item"):
@@ -273,7 +318,8 @@ def booking_tickets(b: dict, detail=None) -> list[dict]:
         t["email"] = p.get("email") or base["email"]
         t["hasCheckedIn"] = bool(_first(p, "hasCheckedIn", "checkedIn", "isCheckedIn"))
         active = _first(p, "isActive", "active")
-        t["isActive"] = base["isActive"] if active is None else bool(active)
+        t["isActive"] = (base["isActive"] if active is None else bool(active)) \
+            and not bool(_first(p, "isRefunded", "refunded"))
         t["qrCode"] = _first(p, "qrCode", "code", "ticketCode") or ""
         out.append(t)
     return out
@@ -293,6 +339,15 @@ async def _mcp_booking_detail(event: dict, b: dict):
     return None
 
 
+async def _verified_booking_tickets(event: dict, booking: dict) -> list[dict]:
+    detail = await _mcp_booking_detail(event, booking)
+    if not _passes(detail) and max(int(booking.get("ticketHolderCount") or 0),
+                                   int(booking.get("quantity") or 0)) > 1:
+        raise RuntimeError(f"dettaglio dei biglietti dell'ordine "
+                           f"{booking.get('legacyId') or booking.get('id')} non leggibile")
+    return booking_tickets(booking, detail)
+
+
 async def find_via_mcp(events: list[dict], emails: set[str], codes: set[str],
                        names: set[str], errors: list[str] | None = None) -> dict:
     terms = [("codice", c) for c in sorted(codes) if len(str(c)) >= 5] + \
@@ -308,7 +363,7 @@ async def find_via_mcp(events: list[dict], emails: set[str], codes: set[str],
             if found:
                 tickets = []
                 for b in found:
-                    tickets += booking_tickets(b, await _mcp_booking_detail(ev, b))
+                    tickets += await _verified_booking_tickets(ev, b)
                 return {"event": ev, "tickets": tickets, "match": how, "source": "mcp"}
         for term in surnames:
             found = [b for b in await _mcp_bookings(ev, term, errors)
@@ -316,7 +371,7 @@ async def find_via_mcp(events: list[dict], emails: set[str], codes: set[str],
             if found:
                 tickets = []
                 for b in found:
-                    tickets += booking_tickets(b, await _mcp_booking_detail(ev, b))
+                    tickets += await _verified_booking_tickets(ev, b)
                 return {"event": ev, "tickets": tickets, "match": "nome", "source": "mcp"}
     return {}
 
@@ -339,23 +394,40 @@ async def find_request_tickets(emails: set[str], codes: set[str], names: set[str
     Ritorna {"event": {...}, "tickets": [...], "match": "..."} oppure {} se non trovati.
     Con una data indicata dal cliente si guarda prima quella serata.
     """
-    if not settings.xceed_api_key:
-        return {"error": "XCEED_API_KEY mancante"}
-    try:
-        events = await recent_events(settings.refund_window_days + 4)
-    except Exception as e:
-        logger.warning("Eventi Xceed non leggibili: %s", e)
-        return {"error": f"eventi Xceed non leggibili: {str(e)[:120]}"}
-
-    def _day(e):
-        return event_day(e)
-
-    events.sort(key=lambda e: _event_rank(e, date_hint, event_id_hint, name_hint))
-
     from mail import xceed_mcp
     errors: list[str] = []
-    via_mcp: dict = {}
+    mcp_events: list[dict] = []
+    partner_events: list[dict] = []
+    mcp_auth_error = False
+    days = settings.refund_window_days + 4
     if xceed_mcp.configured():
+        try:
+            mcp_events = await mcp_recent_events(days)
+        except xceed_mcp.McpAuthError as e:
+            logger.error("MCP Xceed: %s", e)
+            errors.append(str(e))
+            mcp_auth_error = True
+        except Exception as e:
+            logger.warning("Catalogo eventi MCP non leggibile: %s", e)
+            errors.append(f"catalogo MCP: {str(e)[:100]}")
+    if settings.xceed_api_key:
+        try:
+            partner_events = await recent_events(days)
+        except Exception as e:
+            logger.warning("Catalogo eventi Partner non leggibile: %s", e)
+            errors.append(f"catalogo Partner: {str(e)[:100]}")
+    elif not xceed_mcp.configured():
+        return {"error": "Accesso Xceed non configurato"}
+
+    # L'MCP vede anche le serate fuori sede che la Partner API omette.
+    events = list(mcp_events)
+    seen = {str(e.get("uuid") or "").lower() for e in events}
+    events.extend(e for e in partner_events
+                  if str(e.get("uuid") or "").lower() not in seen)
+    events.sort(key=lambda e: _event_rank(e, date_hint, event_id_hint, name_hint))
+
+    via_mcp: dict = {}
+    if xceed_mcp.configured() and events and not mcp_auth_error:
         try:
             via_mcp = await find_via_mcp(events, emails, codes, names, errors)
             if via_mcp and via_mcp["match"] != "nome":
@@ -371,7 +443,8 @@ async def find_request_tickets(emails: set[str], codes: set[str], names: set[str
             via_mcp = {}
 
     weak: dict = via_mcp
-    for ev in events:
+    # La Partner API può leggere soltanto gli eventi del proprio catalogo.
+    for ev in partner_events:
         try:
             tickets = await event_tickets(ev)
         except Exception as e:

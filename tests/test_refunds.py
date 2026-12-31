@@ -485,6 +485,87 @@ def test_prenotazione_rimborsata_o_entrata():
     assert t["isActive"] is False
 
 
+def test_dettaglio_attuale_xceed_usa_ticket_holders():
+    booking = {"legacyId": 26026146, "buyer": {"email": "buyer@example.com"}}
+    detail = {"ticketHolders": [
+        {"code": "QR-A", "firstName": "First", "checkedIn": True,
+         "isActive": True, "isRefunded": False},
+        {"code": "QR-B", "firstName": "Second", "checkedIn": False,
+         "isActive": True, "isRefunded": False},
+        {"code": "QR-C", "checkedIn": False,
+         "isActive": True, "isRefunded": True},
+    ]}
+    tickets = xt.booking_tickets(booking, detail)
+    assert [t["qrCode"] for t in tickets] == ["QR-A", "QR-B", "QR-C"]
+    assert [t["hasCheckedIn"] for t in tickets] == [True, False, False]
+    assert [t["isActive"] for t in tickets] == [True, True, False]
+    assert xt.refund_plan(tickets)[0]["codes"] == ["QR-B"]
+
+
+async def test_evento_assente_dalla_partner_api_trovato_tramite_mcp(monkeypatch):
+    """Caso reale: il Perreo del 31/12/2026 è in Pro, non nel catalogo Partner."""
+    from mail import xceed_mcp
+    import time
+
+    event_uuid = "8b0f541c-c22b-11f1-9e2a-0242ac110005"
+    calls = []
+
+    async def _tool(name, args):
+        calls.append((name, args))
+        if name == "event_search":
+            return {"items": [{"id": event_uuid, "legacyId": 247797,
+                               "name": "PERREO XL - CAPODANNO | NEW YEAR'S EVE",
+                               "startingTime": int(time.time()) - 3600}],
+                    "hasMore": False}
+        if name == "bookings_search":
+            return {"items": [{"id": "booking-uuid", "legacyId": 26026146,
+                               "buyer": {"email": "buyer@example.com"}}]}
+        if name == "booking_get":
+            return {"ticketHolders": [{"code": "QR-A", "checkedIn": False,
+                                       "isActive": True, "isRefunded": False}]}
+        raise AssertionError(name)
+
+    async def _no_partner(days):
+        return []
+
+    monkeypatch.setattr(xt, "_mcp_events_cache", {"events": [], "exp": 0.0})
+    monkeypatch.setattr(xt, "_mcp_event_id_form", {})
+    monkeypatch.setattr(xceed_mcp, "configured", lambda: True)
+    monkeypatch.setattr(xceed_mcp, "tool_json", _tool)
+    monkeypatch.setattr(xt, "recent_events", _no_partner)
+    monkeypatch.setattr(xt.settings, "xceed_api_key", "key")
+    result = await xt.find_request_tickets({"buyer@example.com"}, {"26026146"}, set(),
+                                           event_id_hint="247797")
+    assert result["event"]["uuid"] == event_uuid
+    assert result["event"]["id"] == 247797
+    assert result["tickets"][0]["qrCode"] == "QR-A"
+    assert any(n == "bookings_search" and a["eventId"] == event_uuid for n, a in calls)
+
+
+async def test_ricerca_mcp_prova_id_numerico_dopo_uuid_vuoto(monkeypatch):
+    from mail import xceed_mcp
+
+    async def _tool(name, args):
+        if args["eventId"] == "u1":
+            return {"items": []}
+        return {"items": [{"legacyId": 26026146}]}
+
+    monkeypatch.setattr(xt, "_mcp_event_id_form", {})
+    monkeypatch.setattr(xceed_mcp, "tool_json", _tool)
+    found = await xt._mcp_bookings(_EVENT, "26026146")
+    assert found[0]["legacyId"] == 26026146
+
+
+async def test_ordine_multiplo_senza_dettaglio_non_diventa_rimborso_totale(monkeypatch):
+    async def _no_detail(event, booking):
+        return None
+
+    monkeypatch.setattr(xt, "_mcp_booking_detail", _no_detail)
+    with pytest.raises(RuntimeError, match="dettaglio dei biglietti"):
+        await xt._verified_booking_tickets(_EVENT, {"legacyId": 26026146,
+                                                    "ticketHolderCount": 3})
+
+
 async def test_mcp_cerca_per_ordine_prima_che_per_email(monkeypatch):
     from mail import xceed_mcp
     cercati = []
