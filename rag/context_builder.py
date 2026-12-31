@@ -9,6 +9,8 @@ from rag.event_store import (
     get_events_for_month_compact,
     get_vip_candidates,
     find_event_dates_by_name,
+    dates_with_named_event,
+    earliest_named_event_date,
     event_name_match_score,
     has_active_event,
     get_events_around_compact,
@@ -220,6 +222,19 @@ async def build_rag_context(venue: str, text: str, history: list[dict] | None = 
     elif name_dates:
         # Preserve the named-event fallback for approximate relative dates.
         query_dates = list(dict.fromkeys(name_dates + explicit_dates))
+        # ...ma se nel giorno indicato (es. "stasera") c'è davvero una serata col nome
+        # citato, quella viene prima: caso reale mail 31/12, "tavolo per stasera al
+        # perreo xl" → il nome "PERREO XL" puntava al 9/1 e i tavoli erano di quella data,
+        # mentre stasera c'era il Perreo XL - New Year's Eve.
+        same_day = dates_with_named_event(target_venue, text, explicit_dates)
+        if same_day:
+            query_dates = list(dict.fromkeys(same_day + query_dates))
+        elif not explicit_dates:
+            # Senza data: l'edizione più vicina della serie viene prima, anche se ha un
+            # titolo speciale (31/12: "perreo xl" → New Year's Eve stasera, non il 9/1).
+            nearest = earliest_named_event_date(target_venue, text)
+            if nearest and nearest < query_dates[0]:
+                query_dates = [nearest] + query_dates
     elif explicit_dates:
         query_dates = explicit_dates
     else:
