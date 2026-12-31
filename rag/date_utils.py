@@ -43,7 +43,10 @@ def format_current_datetime(now: datetime | None = None) -> str:
 # ("22:00") non matcha: i due punti non sono tra i separatori.
 _NUMERIC_DATE_RE = re.compile(r"\b(\d{1,2})([/\-.])(\d{1,2})(?:\2(\d{2,4}))?\b")
 
-_TODAY_TERMS = ["stasera", "stanotte", "oggi", "questa sera", "questa notte", "tonight", "hoy", "esta noche"]
+# "sta sera" / "sta notte" staccati: caso reale (mail 31/12, "un tavolo per 5 per sta
+# sera al perreo xl") letto senza data → il bot rispondeva col Perreo del 9/1.
+_TODAY_TERMS = ["stasera", "stanotte", "oggi", "questa sera", "questa notte", "sta sera",
+                "sta notte", "tonight", "tonite", "hoy", "esta noche"]
 _TOMORROW_TERMS = ["domani", "domani sera", "domani notte", "tomorrow", "mañana", "manana"]
 _WEEKEND_TERMS = ["weekend", "fine settimana", "fin de semana"]
 

@@ -488,6 +488,39 @@ def find_event_dates_by_name(venue: str, text: str, days: int | None = None, lim
     return out
 
 
+def dates_with_named_event(venue: str, text: str, dates: list[str]) -> list[str]:
+    """Le date (tra quelle date) in cui c'è una serata che corrisponde al nome citato,
+    anche solo in parte (es. "perreo xl" → "Perreo XL - New Year's Eve")."""
+    out = []
+    for d in dates:
+        try:
+            start = int(datetime.strptime(d[:10], "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp())
+        except ValueError:
+            continue
+        for e in _get(venue):
+            m = e["metadata"]
+            if (m.get("type") == "event" and start <= m.get("date_ts", 0) < start + 86400
+                    and event_name_match_score(text, m.get("event_name", ""), m.get("artists"))):
+                out.append(d)
+                break
+    return out
+
+
+def earliest_named_event_date(venue: str, text: str) -> str:
+    """La prima serata futura che corrisponde al nome citato, anche in parte: per una serie
+    ("perreo xl") è l'edizione più vicina, anche se ha un titolo speciale (New Year's Eve)."""
+    today_ts = _today_start_utc()
+    best = None
+    for e in _get(venue):
+        m = e["metadata"]
+        ts = m.get("date_ts", 0)
+        if (m.get("type") == "event" and ts >= today_ts and not m.get("canceled")
+                and (best is None or ts < best)
+                and event_name_match_score(text, m.get("event_name", ""), m.get("artists"))):
+            best = ts
+    return datetime.fromtimestamp(best, tz=timezone.utc).strftime("%Y-%m-%d") if best else ""
+
+
 def count(venue: str) -> int:
     return len([e for e in _get(venue) if e["metadata"].get("type") == "event"])
 
